@@ -1,0 +1,54 @@
+name: probe-packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup || true
+          sudo apt-get clean || true
+          df -h /
+
+      - name: compile probes (RuntimeUnitTestToolkit, gua)
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set -uo pipefail
+          mkdir -p out/logs out/results
+          docker pull unityci/editor:ubuntu-6000.3.30f1-base-4
+          docker run --rm --user root -v "$PWD:/ci" -w /ci -e UNITY_EMAIL -e UNITY_PASSWORD \
+            unityci/editor:ubuntu-6000.3.30f1-base-4 bash -lc 'bash /ci/.github/probe.sh'
+          echo "container exit=$?"
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### third-party package probes"
+            echo ""
+            echo '```json'
+            cat out/results/probe-*.json 2>/dev/null || echo '{"error":"no probe output"}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-results
+          path: |
+            out/results
+            out/logs
+          if-no-files-found: warn

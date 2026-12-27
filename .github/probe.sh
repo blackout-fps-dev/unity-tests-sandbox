@@ -10,6 +10,16 @@ mkdir -p "$LOG" "$RES"
 UNITY=${UNITY_BIN:-unity-editor}
 BASE=/ci/probe-base
 
+echo "### license activation"
+LC=$(find /opt/unity -name Unity.Licensing.Client -type f 2>/dev/null | head -1)
+echo "licensing client: ${LC:-NOT FOUND}"
+if [ -n "${LC:-}" ]; then
+  timeout 240 "$LC" --activate-all --include-personal \
+    --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" > "$LOG/activate.log" 2>&1
+  echo "activation exit=$?"
+  grep -aiE 'success|activat|entitlement|error' "$LOG/activate.log" | head -8 || true
+fi
+
 echo "### base project"
 "$UNITY" -batchmode -nographics -quit -createProject "$BASE" -logFile "$LOG/base-create.log"
 echo "base create exit=$?"
