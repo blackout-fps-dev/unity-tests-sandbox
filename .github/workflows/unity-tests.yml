@@ -1,0 +1,72 @@
+name: unity-tests
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'unityci editor image'
+        default: 'unityci/editor:ubuntu-6000.3.30f1-base-4'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  unity-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: free disk space for the unity image
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup || true
+          sudo apt-get clean || true
+          df -h /
+
+      - name: pull the unity editor image
+        env:
+          IMAGE: ${{ inputs.image || 'unityci/editor:ubuntu-6000.3.30f1-base-4' }}
+        run: |
+          echo "image: $IMAGE"
+          docker pull "$IMAGE"
+
+      - name: create project, run EditMode and PlayMode tests
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          IMAGE: ${{ inputs.image || 'unityci/editor:ubuntu-6000.3.30f1-base-4' }}
+        run: |
+          set -uo pipefail
+          mkdir -p out/logs out/results
+          docker run --rm --user root -v "$PWD:/ci" -w /ci \
+            -e UNITY_EMAIL -e UNITY_PASSWORD \
+            -e LIBGL_ALWAYS_SOFTWARE=1 -e GALLIUM_DRIVER=llvmpipe \
+            "$IMAGE" bash -lc 'bash /ci/.github/run-tests.sh'
+          echo "container exit=$?"
+          ls -l out/results || true
+
+      - name: job summary
+        if: always()
+        run: |
+          {
+            echo "### Unity Test Framework on GitHub Actions"
+            echo ""
+            echo '```json'
+            cat out/results/summary.json 2>/dev/null || echo '{"error":"no summary produced"}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: keep the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-test-results
+          path: |
+            out/results
+            out/logs
+          if-no-files-found: warn
