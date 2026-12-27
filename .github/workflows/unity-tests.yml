@@ -49,13 +49,15 @@ jobs:
             "$IMAGE" bash -lc 'bash /ci/.github/run-tests.sh'
           echo "container exit=$?"
           ls -l out/results || true
+          cat out/step-summary.md 2>/dev/null | tail -120 || true
 
       - name: job summary
         if: always()
         run: |
+          cat out/step-summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "no step summary" >> "$GITHUB_STEP_SUMMARY"
           {
-            echo "### Unity Test Framework on GitHub Actions"
             echo ""
+            echo "### summary.json"
             echo '```json'
             cat out/results/summary.json 2>/dev/null || echo '{"error":"no summary produced"}'
             echo '```'

@@ -1,0 +1,104 @@
+name: probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gameci-action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup || true
+          sudo apt-get clean || true
+          df -h /
+
+      - name: make a real project so the action has one to open
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set -uo pipefail
+          mkdir -p out/logs
+          IMAGE=unityci/editor:ubuntu-6000.3.30f1-base-4
+          docker pull "$IMAGE"
+          docker run --rm --user root -v "$PWD:/ci" -w /ci -e UNITY_EMAIL -e UNITY_PASSWORD "$IMAGE" \
+            bash -lc 'unity-editor -batchmode -nographics -quit -createProject /ci/proj -logFile /ci/out/logs/mk.log && mkdir -p /ci/proj/Assets && cp -a /ci/Assets/. /ci/proj/Assets/'
+          ls proj/ProjectSettings | head
+
+      - name: game-ci/unity-test-runner@v4
+        id: tests
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: proj
+          unityVersion: 6000.3.30f1
+          customImage: unityci/editor:ubuntu-6000.3.30f1-base-4
+          testMode: all
+          artifactsPath: gameci-artifacts
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          checkName: Unity Test Results
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gameci-results
+          path: gameci-artifacts
+          if-no-files-found: warn
+
+  packages-probe:
+    needs: gameci-action
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/.ghcup || true
+          sudo apt-get clean || true
+          df -h /
+
+      - name: compile probes (RuntimeUnitTestToolkit, gua)
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set -uo pipefail
+          mkdir -p out/logs out/results
+          docker pull unityci/editor:ubuntu-6000.3.30f1-base-4
+          docker run --rm --user root -v "$PWD:/ci" -w /ci -e UNITY_EMAIL -e UNITY_PASSWORD \
+            unityci/editor:ubuntu-6000.3.30f1-base-4 bash -lc 'bash /ci/.github/probe.sh'
+          echo "container exit=$?"
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### third-party package probes"
+            echo ""
+            echo '```json'
+            cat out/results/probe-*.json 2>/dev/null || echo '{"error":"no probe output"}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-results
+          path: |
+            out/results
+            out/logs
+          if-no-files-found: warn
