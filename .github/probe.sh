@@ -49,11 +49,17 @@ PY
   pkgfail=$(grep -ciE 'cannot be found|failed to resolve|no packages were found|Cannot perform upm operation|Package .* is not available' "$LOG/$name.log" || true)
   echo "$name exit=$code secs=$secs compile_errors=$errs package_errors=$pkgfail"
   grep -iE 'error CS|Cannot perform upm|not available|cannot be found' "$LOG/$name.log" | head -8 || true
+  grep -iE 'error CS|Cannot perform upm|not available|cannot be found' "$LOG/$name.log" | head -6 > "$RES/probe-$name.errors.txt" || true
   python3 - "$name" "$dep" "$ver" "$code" "$secs" "$errs" "$pkgfail" <<'PY'
 import json, sys
 name, dep, ver, code, secs, errs, pkgfail = sys.argv[1:8]
 out = {'name': name, 'dependency': dep, 'version': ver, 'exit': int(code),
        'seconds': int(secs), 'compile_errors': int(errs or 0), 'package_errors': int(pkgfail or 0)}
+try:
+    errs_txt = open(f'/ci/out/results/probe-{name}.errors.txt').read().splitlines()
+except Exception:
+    errs_txt = []
+out['first_errors'] = [e.strip()[:220] for e in errs_txt]
 json.dump(out, open(f'/ci/out/results/probe-{name}.json', 'w'), indent=2)
 print(json.dumps(out))
 PY
