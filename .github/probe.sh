@@ -36,7 +36,10 @@ import json, sys
 proj, dep, ver = sys.argv[1], sys.argv[2], sys.argv[3]
 p = proj + '/Packages/manifest.json'
 m = json.load(open(p))
-m.setdefault('dependencies', {})[dep] = ver
+deps = m.setdefault('dependencies', {})
+deps.setdefault('com.unity.test-framework', '1.4.6')
+deps.setdefault('com.unity.ugui', '2.0.0')
+deps[dep] = ver
 json.dump(m, open(p, 'w'), indent=2)
 print('manifest now lists', dep, '=', ver)
 PY
