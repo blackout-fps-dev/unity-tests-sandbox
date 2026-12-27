@@ -9,7 +9,8 @@ RES=/ci/out/results
 PROJ=/ci/project
 REPORT=/ci/out/step-summary.md
 mkdir -p "$LOG" "$RES"
-UNITY=${UNITY_BIN:-unity-editor}
+UNITY=${UNITY_BIN:-/opt/unity/Editor/Unity}
+[ -x "$UNITY" ] || UNITY=$(command -v unity-editor)
 : > "$REPORT"
 
 say() { echo "$@" | tee -a "$REPORT"; }
@@ -21,6 +22,18 @@ say "unity binary: $(command -v "$UNITY" || echo 'NOT FOUND')"
 say ""
 say "license env: UNITY_EMAIL set=${UNITY_EMAIL:+yes} UNITY_PASSWORD set=${UNITY_PASSWORD:+yes}"
 say ""
+
+say "#### license activation (Unity Licensing Client, personal)"
+LC=$(find /opt/unity -name Unity.Licensing.Client -type f 2>/dev/null | head -1)
+say "licensing client: ${LC:-NOT FOUND}"
+if [ -n "${LC:-}" ]; then
+  timeout 240 "$LC" --activate-all --include-personal \
+    --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" > "$LOG/activate.log" 2>&1
+  say "activation exit=$?"
+  say '```'
+  grep -aiE 'success|activat|entitlement|error' "$LOG/activate.log" | head -10 >> "$REPORT" || say "(no match)"
+  say '```'
+fi
 
 say "#### create project"
 "$UNITY" -batchmode -nographics -quit -createProject "$PROJ" -logFile "$LOG/create.log"
